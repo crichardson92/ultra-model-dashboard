@@ -1,0 +1,24 @@
+##! experimental { access_modifiers givens }
+import "../ultra.malloy"
+
+// Key view, react layer. The query is identical in eval_vega / eval_react /
+// eval_plotly so only the visualization layer differs.
+
+#" Where the regression beats the baseline: prediction error by total climb.
+# artifact { title="Regression cuts finish-time error most on hilly courses" }
+query: mae_by_climb_eval is ultra -> {
+  where:
+    gender_label ~ $GENDER,
+    age_group ~ $AGE_GROUP,
+    distance_band ~ $DISTANCE,
+    race_year ~ $RACE_YEARS,
+    is_scored
+  group_by: climb_band
+  aggregate:
+    scored_count, a_mae, b_mae, mae_gain, pct_mae_reduction, b_bias, b_pct_within_3h
+    # number="+0.00;-0.00"
+    b_vs_overall is b_mae - all(b_mae)
+    # percent
+    share_of_runners is scored_count / all(scored_count)
+  order_by: climb_band
+}

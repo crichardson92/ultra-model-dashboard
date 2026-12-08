@@ -1,0 +1,8 @@
+{
+  "name": "ultra-model-dashboard",
+  "private": true,
+  "description": "Malloy dashboards comparing two ultramarathon finish-time models",
+  "dependencies": {
+    "plotly.js-dist-min": "^3.0.1"
+  }
+}

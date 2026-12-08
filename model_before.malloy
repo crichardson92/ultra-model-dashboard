@@ -1,0 +1,96 @@
+// model_before.malloy — my semantic model as it stood at the start of this
+// assignment (from the "Refactor Your Data into a Semantic Model" notebook).
+// Saved unchanged for comparison; do not edit. Only the data path changed
+// (data/ → docs/) so it compiles in this repo.
+
+#" One row per runner per race: results of ~1,200 trail ultramarathons (mostly 100-milers), 2012–2021, from ITRA via TidyTuesday. A blank finish_place means the runner did not finish (DNF).
+source: ultra_d is duckdb.table('docs/ultra_results.parquet') extend {
+  primary_key: result_id
+  rename:
+    finish_place is `rank`
+    race_id is race_year_id
+
+  dimension:
+    #" True when the runner finished the race (has a finishing place). False = DNF.
+    is_finisher is finish_place is not null
+    #" True when the age is plausible (1–99). The raw data uses 0 for an unknown age.
+    is_age_known is age > 0 and age < 100
+    #" True for women (gender = 'W').
+    is_woman is gender = 'W'
+    #" 'Women', 'Men' or 'Unknown', from the one-letter gender code.
+    gender_label is
+      pick 'Women' when gender = 'W'
+      pick 'Men' when gender = 'M'
+      else 'Unknown'
+    #" Calendar year of the race.
+    race_year is year(race_date)
+    #" Finishing time in hours (time_in_seconds / 3600). Empty for DNFs.
+    finish_hours is time_in_seconds / 3600
+    #" Race distance in km, grouped. 0 km in the raw data means the distance wasn't reported.
+    distance_band is
+      pick 'Unknown' when distance = 0
+      pick '1 · Under 150 km' when distance < 150
+      pick '2 · 150–170 km (100 mi)' when distance <= 170
+      else '3 · Over 170 km'
+    #" Total climbing in meters, grouped: Flat < 2,000 m, Hilly 2,000–5,000 m, Mountain 5,000–8,000 m, Alpine 8,000 m+.
+    climb_band is
+      pick '1 · Flat (< 2 km climb)' when elevation_gain < 2000
+      pick '2 · Hilly (2–5 km)' when elevation_gain < 5000
+      pick '3 · Mountain (5–8 km)' when elevation_gain < 8000
+      else '4 · Alpine (8 km+)'
+    #" Runner's age group. Unknown ages (0) are labeled 'Unknown'.
+    age_group is
+      pick 'Unknown' when not is_age_known
+      pick '1 · Under 30' when age < 30
+      pick '2 · 30s' when age < 40
+      pick '3 · 40s' when age < 50
+      pick '4 · 50s' when age < 60
+      else '5 · 60+'
+    #" Entry type, lower-cased ('solo', 'team' or 'relay').
+    entry_type is lower(participation)
+
+  measure:
+    # number="#,##0"
+    result_count is count()
+    # number="#,##0"
+    race_count is count(race_id)
+    # number="#,##0"
+    finisher_count is count() { where: is_finisher }
+    # number="#,##0"
+    dnf_count is result_count - finisher_count
+    # percent
+    pct_finished is finisher_count / result_count
+    # number="0.0"
+    avg_finish_hours is finish_hours.avg()
+    # number="0.0"
+    avg_age is age.avg() { where: is_age_known }
+    # percent
+    pct_women is count() { where: is_woman } / result_count
+
+  # line_chart
+  view: by_year is { group_by: race_year; aggregate: result_count; order_by: race_year }
+  # line_chart
+  view: finish_rate_trend is { group_by: race_year; aggregate: pct_finished; order_by: race_year }
+  # bar_chart
+  view: by_distance is { group_by: distance_band; aggregate: pct_finished; order_by: distance_band }
+  # bar_chart
+  view: by_climb is { group_by: climb_band; aggregate: pct_finished; order_by: climb_band }
+  # bar_chart
+  view: by_age_group is { where: is_age_known; group_by: age_group; aggregate: avg_finish_hours; order_by: age_group }
+  # bar_chart
+  view: top_countries is { group_by: country; aggregate: race_count; order_by: race_count desc; limit: 10 }
+  view: by_gender is {
+    where: gender_label != 'Unknown'
+    group_by: gender_label
+    aggregate: result_count, pct_finished, avg_finish_hours, avg_age
+  }
+}
+
+source: ultra is ultra_d extend {
+  view: country_profile is {
+    group_by: country
+    aggregate: race_count, result_count, pct_finished, avg_finish_hours, pct_women
+    nest: by_year, by_climb
+    order_by: race_count desc
+  }
+}

@@ -1,0 +1,6 @@
+##! experimental { access_modifiers givens }
+##" Trail ultramarathon results (ITRA via TidyTuesday), 2012–2021: who finishes, how long it takes, and how well a baseline vs. a regression model predicts finishing time.
+
+// The export surface: only the governed `ultra` source (and its filter givens).
+// The raw `ultra_table` stays inside ultra.malloy.
+import { ultra, GENDER, AGE_GROUP, DISTANCE, RACE_YEARS } from "ultra.malloy"

@@ -1,0 +1,64 @@
+##! experimental { access_modifiers givens }
+import "../ultra.malloy"
+
+// Main Model Evaluation Dashboard. The layout lives in model_eval.jsx;
+// this file owns every query and filter.
+
+#" Should race directors plan finish-line timing with the regression (Model B) or the one-number baseline (Model A)?
+# artifact { title="Finish-time models: Regression vs. Baseline" }
+query: scorecard is ultra -> {
+  where:
+    gender_label ~ $GENDER,
+    age_group ~ $AGE_GROUP,
+    distance_band ~ $DISTANCE,
+    race_year ~ $RACE_YEARS
+  aggregate:
+    scored_count, actual_hours
+    a_mae, b_mae, mae_gain, pct_mae_reduction
+    a_rmse, b_rmse, a_bias, b_bias
+    a_pct_within_3h, b_pct_within_3h, a_r_squared, b_r_squared
+}
+
+#" MAE of both models by climb band, with n, the gain, B's bias, and B's gap vs. its overall MAE.
+query: mae_by_climb_eval is ultra -> {
+  where:
+    gender_label ~ $GENDER,
+    age_group ~ $AGE_GROUP,
+    distance_band ~ $DISTANCE,
+    race_year ~ $RACE_YEARS,
+    is_scored
+  group_by: climb_band
+  aggregate:
+    scored_count, a_mae, b_mae, mae_gain, pct_mae_reduction, b_bias, b_pct_within_3h
+    # number="+0.00;-0.00"
+    b_vs_overall is b_mae - all(b_mae)
+    # percent
+    share_of_runners is scored_count / all(scored_count)
+  order_by: climb_band
+}
+
+#" Model B bias by age group: negative = the regression predicts too fast.
+query: bias_by_age_eval is ultra -> {
+  where:
+    gender_label ~ $GENDER,
+    age_group ~ $AGE_GROUP,
+    distance_band ~ $DISTANCE,
+    race_year ~ $RACE_YEARS,
+    is_scored, is_age_known
+  group_by: age_group
+  aggregate: scored_count, a_bias, b_bias, b_mae
+  order_by: age_group
+}
+
+#" MAE of both models by race year.
+query: mae_by_year_eval is ultra -> {
+  where:
+    gender_label ~ $GENDER,
+    age_group ~ $AGE_GROUP,
+    distance_band ~ $DISTANCE,
+    race_year ~ $RACE_YEARS,
+    is_scored
+  group_by: race_year
+  aggregate: scored_count, a_mae, b_mae, mae_gain
+  order_by: race_year
+}

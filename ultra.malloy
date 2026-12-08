@@ -1,0 +1,219 @@
+##! experimental { access_modifiers givens }
+##" Trail ultramarathon results (ITRA via TidyTuesday), 2012–2021: who finishes, how long it takes, and how well two models predict finishing time.
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Analytical models compared (built by scripts/build_predictions.py):
+//   Model A · Baseline   — one number for everyone: the average finishing time of
+//                           2012–2016 finishers (34.5 h).
+//   Model B · Regression — linear regression fitted on 2012–2016 finishers:
+//       hours = −46.05 + 0.356·distance_km + 2.341·climb_km + 0.138·age
+//               + 1.111·(woman) − 0.132·aid_stations
+//   Both are evaluated ONLY on 2017–2021 finishers (the hold-out test period).
+// ─────────────────────────────────────────────────────────────────────────────
+
+given:
+  # label="Gender" control=select suggest { source=ultra dimension=gender_label }
+  GENDER :: filter<string> is f''
+  # label="Age group" control=select suggest { source=ultra dimension=age_group }
+  AGE_GROUP :: filter<string> is f''
+  # label="Distance" control=select suggest { source=ultra dimension=distance_band }
+  DISTANCE :: filter<string> is f''
+  # label="Race years" range_min=2017 range_max=2021
+  RACE_YEARS :: filter<number> is f'[2017 to 2021]'
+
+source: ultra_table is duckdb.table('docs/ultra_results.parquet')
+
+#" One row per runner per race: finish rates, finishing times, and the accuracy of two finishing-time models (baseline vs. regression).
+#(agent) Grain: one row = one runner's start in one race. A race is one event in one year (race_id).
+#(agent) A runner "finished" when finish_place is set; otherwise they did not finish (DNF). DNFs were rarely recorded before 2017, so trust finish rates only for 2017–2021.
+#(agent) Model accuracy questions ("how accurate", "which model is better", MAE, RMSE, bias, R²) must use the a_* (Model A, baseline) and b_* (Model B, regression) measures. Never compute your own error: they already restrict to 2017–2021 finishers that have both predictions (is_scored), because Model B was fitted on 2012–2016.
+#(agent) Error = predicted hours − actual hours. Positive bias = the model predicts SLOWER than reality; negative = too fast.
+#(agent) Always report scored_count (n) next to an accuracy number; treat segments with n < 200 as unreliable.
+#(agent) Model B was fitted on 100-mile-class races. For races under 150 km it extrapolates (it can even predict negative hours), so when judging Model B for real use, filter to is_model_scope.
+source: ultra is ultra_table include {
+  public: *
+  internal: `rank`, time_in_seconds, pred_a_hours, pred_b_hours, age, gender, participation, split, race_year_id
+} extend {
+  primary_key: result_id
+
+  // ── Dimensions ────────────────────────────────────────────────────────────
+  dimension:
+    #" Identifier of one race in one year (the raw race_year_id).
+    race_id is race_year_id
+    #" Finishing place in the race (1 = winner). Empty when the runner did not finish.
+    finish_place is `rank`
+    #" True when the runner finished the race. False = did not finish (DNF).
+    is_finisher is `rank` is not null
+    #" Finishing time in hours (time_in_seconds ÷ 3600). Empty for DNFs.
+    finish_hours is time_in_seconds / 3600
+    #" True when the age is plausible (1–99). The raw data stores an unknown age as 0.
+    is_age_known is age > 0 and age < 100
+    #" Age in years; empty when unknown (never 0).
+    age_years is pick age when is_age_known else null
+    #" True for women (raw gender code 'W').
+    is_woman is gender = 'W'
+    #" 'Women', 'Men' or 'Unknown', from the one-letter gender code.
+    gender_label is
+      pick 'Women' when gender = 'W'
+      pick 'Men' when gender = 'M'
+      else 'Unknown'
+    #" Calendar year of the race.
+    race_year is year(race_date)
+    #" 'Training (2012–2016)' = years Model B was fitted on; 'Test (2017–2021)' = hold-out years used to score both models.
+    period is pick 'Test (2017–2021)' when split = 'test' else 'Training (2012–2016)'
+    #" Race distance in km, grouped. 100 miles ≈ 161 km. 0 km in the raw data = not reported ('Unknown').
+    distance_band is
+      pick 'Unknown' when distance = 0
+      pick '1 · Under 150 km' when distance < 150
+      pick '2 · 150–170 km (100 mi)' when distance <= 170
+      else '3 · Over 170 km'
+    #" Total climbing, grouped: Flat < 2,000 m · Hilly 2,000–5,000 m · Mountain 5,000–8,000 m · Alpine 8,000 m+.
+    climb_band is
+      pick '1 · Flat (< 2 km climb)' when elevation_gain < 2000
+      pick '2 · Hilly (2–5 km)' when elevation_gain < 5000
+      pick '3 · Mountain (5–8 km)' when elevation_gain < 8000
+      else '4 · Alpine (8 km+)'
+    #" Runner's age group; 'Unknown' when the age is missing.
+    age_group is
+      pick 'Unknown' when not is_age_known
+      pick '1 · Under 30' when age < 30
+      pick '2 · 30s' when age < 40
+      pick '3 · 40s' when age < 50
+      pick '4 · 50s' when age < 60
+      else '5 · 60+'
+    #" Entry type, lower-cased ('solo', 'team' or 'relay'); the raw column mixes 'solo' and 'Solo'.
+    entry_type is lower(participation)
+    #" True for races of 150 km or more: the 100-mile-class races Model B was built for (97.5% of scored runners).
+    is_model_scope is distance >= 150
+    #" True when this row is used to score the models: a 2017–2021 finisher with both predictions.
+    is_scored is split = 'test' and `rank` is not null and pred_a_hours is not null and pred_b_hours is not null
+    #" Model A (baseline) prediction in hours: 34.5 for every runner with known distance, age and gender.
+    pred_a is pred_a_hours
+    #" Model B (regression) prediction in hours, from distance, climb, age, gender and aid stations.
+    pred_b is pred_b_hours
+    #" Model A error in hours = predicted − actual (positive = predicted too slow). Empty for DNFs.
+    a_error is pred_a_hours - time_in_seconds / 3600
+    #" Model B error in hours = predicted − actual (positive = predicted too slow). Empty for DNFs.
+    b_error is pred_b_hours - time_in_seconds / 3600
+
+  // ── Measures: race outcomes ──────────────────────────────────────────────
+  measure:
+    #" Number of results: runner starts, finishers and DNFs together.
+    # number="#,##0"
+    result_count is count()
+    #" Number of distinct races (one event in one year counts once).
+    # number="#,##0"
+    race_count is count(race_year_id)
+    #" Runners who finished.
+    # number="#,##0"
+    finisher_count is count() { where: is_finisher }
+    #" Finish rate = finishers ÷ all starters (DNFs included in the denominator). Reliable for 2017–2021 only.
+    # percent
+    pct_finished is finisher_count / result_count
+    #" Average finishing time in hours, over finishers only (DNFs have no time).
+    # number="0.0"
+    avg_finish_hours is finish_hours.avg()
+    #" Share of all results that are by women.
+    # percent
+    pct_women is count() { where: is_woman } / result_count
+
+  // ── Measures: model performance (2017–2021 finishers only) ───────────────
+    #" n: number of 2017–2021 finishers scored by both models (is_scored). Report it next to every accuracy number.
+    # number="#,##0"
+    scored_count is count() { where: is_scored }
+    #" Average actual finishing time in hours of the scored runners.
+    # number="0.0"
+    actual_hours is finish_hours.avg() { where: is_scored }
+    #" Model A (baseline) mean absolute error: average of |predicted − actual| hours over scored runners.
+    # number="0.00"
+    a_mae is avg(abs(a_error)) { where: is_scored }
+    #" Model B (regression) mean absolute error: average of |predicted − actual| hours over scored runners.
+    # number="0.00"
+    b_mae is avg(abs(b_error)) { where: is_scored }
+    #" Model A root-mean-square error in hours: √(average of squared error). Punishes big misses more than MAE.
+    # number="0.00"
+    a_rmse is sqrt(avg(a_error * a_error) { where: is_scored })
+    #" Model B root-mean-square error in hours: √(average of squared error).
+    # number="0.00"
+    b_rmse is sqrt(avg(b_error * b_error) { where: is_scored })
+    #" Model A bias in hours: average of (predicted − actual). Positive = predicts too slow, negative = too fast.
+    # number="+0.00;-0.00"
+    a_bias is a_error.avg() { where: is_scored }
+    #" Model B bias in hours: average of (predicted − actual). Positive = predicts too slow, negative = too fast.
+    # number="+0.00;-0.00"
+    b_bias is b_error.avg() { where: is_scored }
+    #" Model A hit rate: share of scored runners whose actual time was within ±3 hours of the prediction.
+    # percent
+    a_pct_within_3h is count() { where: is_scored and abs(a_error) <= 3 } / scored_count
+    #" Model B hit rate: share of scored runners whose actual time was within ±3 hours of the prediction.
+    # percent
+    b_pct_within_3h is count() { where: is_scored and abs(b_error) <= 3 } / scored_count
+  #" Sum of squared deviations of actual hours from their mean (scored runners); the denominator of R². Private helper.
+  private measure: actual_ss is sum(finish_hours * finish_hours) { where: is_scored } - scored_count * actual_hours * actual_hours
+  measure:
+    #" Model A R²: 1 − (sum of squared errors ÷ sum of squared deviations from the mean). 0 = no better than guessing the average.
+    # number="0.00"
+    a_r_squared is 1 - sum(a_error * a_error) { where: is_scored } / actual_ss
+    #" Model B R²: share of the variation in finishing time explained by the regression (1 = perfect).
+    # number="0.00"
+    b_r_squared is 1 - sum(b_error * b_error) { where: is_scored } / actual_ss
+    #" Hours of error Model B saves per runner vs. Model A: a_mae − b_mae (positive = B is better).
+    # number="+0.00;-0.00"
+    mae_gain is a_mae - b_mae
+    #" Percent reduction in MAE from Model A to Model B: (a_mae − b_mae) ÷ a_mae.
+    # percent
+    pct_mae_reduction is (a_mae - b_mae) / a_mae
+
+  // ── Views ────────────────────────────────────────────────────────────────
+  #" Both models' accuracy for one slice of runners: n, MAE, RMSE, bias, hit rate and R².
+  view: model_scorecard is {
+    aggregate:
+      scored_count, actual_hours
+      a_mae, b_mae, pct_mae_reduction
+      a_rmse, b_rmse, a_bias, b_bias
+      a_pct_within_3h, b_pct_within_3h, a_r_squared, b_r_squared
+  }
+
+  #" MAE of both models by climb band, with n and Model B's bias.
+  # bar_chart { x=climb_band y=['a_mae', 'b_mae'] }
+  view: mae_by_climb is {
+    group_by: climb_band
+    aggregate: a_mae, b_mae, scored_count, b_bias
+    order_by: climb_band
+  }
+
+  #" MAE of both models by race year (2017–2021).
+  # line_chart { x=race_year y=['a_mae', 'b_mae'] }
+  view: mae_by_year is {
+    where: is_scored
+    group_by: race_year
+    aggregate: a_mae, b_mae, scored_count
+    order_by: race_year
+  }
+
+  #" Model B bias by age group: who does the regression predict too fast or too slow?
+  # bar_chart { x=age_group y=b_bias }
+  view: bias_by_age is {
+    where: is_age_known
+    group_by: age_group
+    aggregate: b_bias, scored_count
+    order_by: age_group
+  }
+
+  #" Finish rate by year (DNFs reliably recorded only from 2017).
+  # line_chart
+  view: finish_rate_trend is {
+    group_by: race_year
+    aggregate: pct_finished
+    order_by: race_year
+  }
+
+  #" Countries that host the most races.
+  # bar_chart
+  view: top_countries is {
+    group_by: country
+    aggregate: race_count
+    order_by: race_count desc
+    limit: 10
+  }
+}

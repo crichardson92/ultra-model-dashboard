@@ -1,6 +1,6 @@
 # Ultramarathon finish-time models: a Malloy semantic model and dashboards
 
-**Live site:** https://YOUR-USERNAME.github.io/ultra-model-dashboard/ (main dashboard: `model_eval.html`)
+**Live site:** https://crichardson92.github.io/ultra-model-dashboard/ (main dashboard: `model_eval.html`)
 
 The data covers about 138,000 trail ultramarathon results (≈1,200 races, mostly 100-milers, 2012–2021) from ITRA, published as the [TidyTuesday ultra running dataset](https://github.com/rfordatascience/tidytuesday/tree/master/data/2021/2021-10-26). One row is one runner's start in one race. Runner names were removed.
 

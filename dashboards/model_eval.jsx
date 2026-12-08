@@ -156,17 +156,29 @@ export default function Dashboard({ dashboard, givens }) {
         <p>Loading…</p>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "16px 0" }}>
-          <Kpi title="Average error (MAE)" b={h(s.b_mae, 2)} a={h(s.a_mae, 2)}
+          <Kpi title="Average miss, in hours (MAE)" b={h(s.b_mae, 2)} a={h(s.a_mae, 2)}
                delta={`${signed(-s.mae_gain, 2)} per runner`} good={s.mae_gain > 0} note={`n = ${n(s.scored_count)} finishers`} />
-          <Kpi title="Predictions within ±3 hours" b={pct(s.b_pct_within_3h)} a={pct(s.a_pct_within_3h)}
+          <Kpi title="Runners within ±3 hours of the prediction" b={pct(s.b_pct_within_3h)} a={pct(s.a_pct_within_3h)}
                delta={`${signed((s.b_pct_within_3h - s.a_pct_within_3h) * 100, 0, " pts")}`}
                good={s.b_pct_within_3h > s.a_pct_within_3h} note="share of runners a volunteer shift would cover" />
-          <Kpi title="Bias (predicted − actual)" b={signed(s.b_bias, 1)} a={signed(s.a_bias, 1)}
-               delta={s.b_bias < 0 ? "B predicts too fast" : "B predicts too slow"} good={Math.abs(s.b_bias) <= Math.abs(s.a_bias)}
+          <Kpi title="Runs early or late? (bias)" b={signed(s.b_bias, 1)} a={signed(s.a_bias, 1)}
+               delta={s.b_bias < 0 ? `B predicts ${Math.abs(s.b_bias).toFixed(1)} h too fast` : `B predicts ${s.b_bias.toFixed(1)} h too slow`} good={Math.abs(s.b_bias) <= Math.abs(s.a_bias)}
                note={`avg actual time ${h(s.actual_hours, 1)}`} />
-          <Kpi title="Variation explained (R²)" b={s.b_r_squared.toFixed(2)} a={s.a_r_squared.toFixed(2)}
+          <Kpi title="How much of the finish-time spread it explains (R², 0–1)" b={s.b_r_squared.toFixed(2)} a={s.a_r_squared.toFixed(2)}
                delta={`${signed(s.b_r_squared - s.a_r_squared, 2, "")}`} good={s.b_r_squared > s.a_r_squared}
                note={`RMSE ${h(s.b_rmse, 1)} vs ${h(s.a_rmse, 1)}`} />
+        </div>
+      )}
+
+      {s && climb.rows && (
+        <div style={{ margin: "0 0 16px", padding: "10px 14px", borderLeft: `4px solid ${BAD}`, background: "var(--dash-controls-bg)", fontSize: 14 }}>
+          <b>Before you schedule volunteers:</b> Model B predicts runners{" "}
+          <b>{Math.abs(s.b_bias).toFixed(1)} h too {s.b_bias < 0 ? "fast" : "slow"}</b> on average
+          {(() => {
+            const flat = climb.rows.find((r) => /Flat/.test(r.climb_band));
+            return flat ? <> and <b>{Math.abs(flat.b_bias).toFixed(1)} h too {flat.b_bias < 0 ? "fast" : "slow"} on flat courses</b></> : null;
+          })()}
+          . Push finish-line shifts later by that much.
         </div>
       )}
 

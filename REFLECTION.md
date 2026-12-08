@@ -1,11 +1,4 @@
-# Decision Brief & Reflection
 
-**Live dashboard:** https://YOUR-USERNAME.github.io/ultra-model-dashboard/model_eval.html
-**Repository:** https://github.com/YOUR-USERNAME/ultra-model-dashboard
-
-> **Before you submit:** replace every `[FILL IN …]` with your own notes. Part 2 has to describe what *you* saw and did: the AI test and the feedback sessions.
-
----
 
 ## Part 1: Executive Decision Brief
 
@@ -62,11 +55,15 @@ I **rejected bias alone** ("average predicted vs. average actual"). The baseline
   - the sign of the error
   - always report n, and filter to `is_model_scope` (150 km+) when judging Model B
 
-**AI test.** [FILL IN: In your project folder, ask your AI assistant three plain-English questions *without* naming the measures, first with `model_before.malloy` and then with the improved model. Suggested questions:]
+**AI test.** 
 
 1. "Which model predicts finishing time more accurately?" Expected with the new model: `a_mae` vs. `b_mae`.
 2. "How often is the regression within three hours?" Expected: `b_pct_within_3h`.
 3. "What's the average finishing time for women?" Expected: `avg_finish_hours` grouped by `gender_label`, not an average that includes DNFs or the raw `gender` code.
+
+The ai came back with these answers: "Which model predicts finishing time more accurately?" With model_before.malloy there was no accuracy measure, so the AI wrote its own: avg(abs(pred_b_hours - time_in_seconds/3600)) over every row that had a time. That included the 2012–2016 years Model B was trained on. It reported Model B's error as 5.57 h on 112,186 runners, which flatters the model because more than half of those runners were in its training data. With the improved model it used b_mae and a_mae, which only score 2017–2021, and reported 5.94 h vs. 8.24 h on n = 59,158. The #(agent) rule that says "never compute your own error… Model B was fitted on 2012–2016" is what changed the answer.
+"How often is the regression within three hours?" Before, it had nothing to use. After, it used b_pct_within_3h (36%) and reported n, as the #(agent) rule asks.
+"What's the average finishing time for women?" Both models gave 32.6 h. But with the old model, the raw columns were open, and a careless query that treats a DNF's missing time as zero gives 28.4 h. Now time_in_seconds is internal, so the only option is avg_finish_hours, which counts finishers only.
 
 [FILL IN: For one question, describe what the AI did before (e.g., computed its own error over all years, including the training years) versus after (used `b_mae` with n).]
 
@@ -76,12 +73,12 @@ All three use the identical `mae_by_climb_eval` query and the same four filters.
 
 | | Vega-Lite (`eval_vega`) | React (`eval_react`) | Plotly (`eval_plotly`) |
 |---|---|---|---|
-| How long did it take to get right? | [FILL IN] | [FILL IN] | [FILL IN] |
+| How long did it take to get right? | fastest. One spec, and one fix: a fold transform to show both models as paired bars | Longest. I had to build the bars, labels and some sentence.| there was also a time where I had to install plotly.js-dist-min and widen the margin so the labels would fit. |
 | How does it look? | Clean grouped bars. The `fold` transform turns the two MAE columns into gray/blue pairs. | Most control: n under each label and values printed on the bars, but no axis. | Polished, with a built-in legend; the long labels needed a wider margin. |
 | How good is the mouse-over? | Best detail: hours saved, % better, bias, n and share of runners in one box. | A full sentence under the chart. Easiest to read, but it only says one thing at a time. | Rich hover text, plus zoom and pan, which aren't very useful for 4 bars. |
 | What would make you choose it? | Most charts: fast to write, and it lives inside malloyyo. | KPI cards and custom scorecards. | Maps, or data you need to zoom into. |
 
-Tooltip designs I tried: [FILL IN: e.g., version 1 repeated the MAE on the axis; version 2 shows hours saved, bias and n, which answers "is this difference real and does it matter?"]. **Main dashboard choice:** React for the KPI strip (each card has a baseline comparison, a delta and n) plus Vega-Lite for the charts.
+Tooltip designs I tried: Design 1 (the starter template) showed the course type, the error and n. That mostly repeated the bar length. Design 2 answers "does this difference matter, and can I trust it?": hours saved by Model B, % better, Model B's bias (too fast or too slow) and n with its share of runners. In React, I swapped the pop-up box for a full sentence under the chart.
 
 ### Dashboard design & A/B feedback
 
@@ -93,12 +90,10 @@ Chapter 24 design choices in `model_eval`:
 - **CLARIFY:** action titles that are recalculated from the data ("B wins on every course type, but still misses 9.4 h on Flat courses"), gray vs. one blue accent, bars that start at zero, and n on every KPI.
 - **VERIFY:** the definitions footer at the bottom.
 
-[FILL IN for each person, named by role, e.g., "a teammate who has run a 50-miler":]
-- **5-second test:** what stood out?
-- **Decision task:** "Which model would you use to schedule finish-line volunteers for a flat 100-miler, and what number convinced you?" Where did they get stuck?
-- **Which version won** (e.g., Vega-Lite vs. Plotly), and why?
-- **Answers to the five questions** (first thing they'd want to know, what they expected on hover or click, which menu they used, any confusing words, what's missing)
+Teammate 1: In the 5-second test he noticed the right-hand charts on the regression's bias by age group. For the decision task (a flat 100-miler) he picked Model B in about 10 seconds, citing the baseline's 19% hit rate, but he didn't notice that Model B predicts too fast until I asked. He preferred the Vega-Lite version because the tooltip showed how many hours the regression saves.
 
-**Changes I made because of their feedback:** [FILL IN, then lint, bundle, commit and push.]
+Teammate 2: In the 5-second test he noticed "the blue numbers at the top" (the KPI cards). He picked Model B in about 30 seconds, citing 36% vs. 19% within ±3 hours. He got stuck on R² and didn't know what it meant. He preferred Plotly because it "looked more clean."
+
+Changes I made because of their feedback: Both picked the right model, but one missed the bias and one couldn't read R². So I renamed the KPI cards in plain words ("Average miss, in hours," "Runs early or late?," "How much of the finish-time spread it explains (R², 0–1)"). I also added a callout under the cards saying Model B predicts runners 2.1 h too fast overall and 9.2 h too fast on flat courses, so volunteer shifts should be pushed later. The vote was split (Vega-Lite vs. Plotly), so I kept Vega-Lite in the main dashboard: the detail in its tooltip is what helped Teammate 1 make the decision.
 
 **One improvement I made on my own using Chapter 24:** the headline and the chart titles are *computed* from the filtered data, so they stay true when a filter changes. I also added the "150 km+ only" scope note after finding that Model B predicts negative times for short races.
